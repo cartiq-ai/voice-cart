@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>voice-cart demo</title>
+    <meta name="description" content="Speak a shopping list; get back a cart matched against a local catalog.">
+    <meta name="robots" content="noindex">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/tailwindcss/2.2.19/tailwind.min.css" rel="stylesheet">
+    <style>
+        @keyframes blink {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0; }
+        }
+        .cursor-blink::after {
+            content: '|';
+            animation: blink 1s infinite;
+        }
+        .terminal-bg {
+            background-color: #1a1a1a;
+        }
+        .modal-backdrop {
+            backdrop-filter: blur(4px);
+        }
+        .narrow-container {
+            max-width: 1024px;  /* or 768px for even narrower */
+            width: 100%;
+            margin: 0 auto;
+        }
+        
+        /* Mobile-friendly adjustments */
+        @media (max-width: 768px) {
+            .narrow-container {
+                padding-left: 1rem;
+                padding-right: 1rem;
+            }
+            
+            .terminal-bg {
+                font-size: 0.875rem;
+            }
+            
+            #searchModal .terminal-bg {
+                margin: 1rem;
+                max-height: 90vh;
+            }
+        }
+    </style>
+</head>
+<body class="bg-black text-gray-300 font-mono h-full">
+    <main class="min-h-screen flex items-center justify-center">
+        <div class="narrow-container text-center space-y-6">
+            <h1 class="text-3xl font-bold text-green-500">voice-cart</h1>
+            <p class="text-gray-400">Record a shopping list in any language. The API transcribes it,
+            matches each item against the catalog near your pincode, and returns a cart.</p>
+            <button id="tryNow" class="bg-green-600 hover:bg-green-700 text-white px-6 py-3 rounded-lg">Try the demo</button>
+        </div>
+    </main>
+
+    <!-- Search Modal -->
+    <div id="searchModal" class="fixed inset-0 hidden items-center justify-center z-50">
+        <div class="modal-backdrop absolute inset-0 bg-black bg-opacity-75"></div>
+        <div class="terminal-bg rounded-lg p-6 max-w-2xl w-full mx-4 relative border border-gray-800 max-h-[90vh] overflow-y-auto">
+            <!-- Close button - made bigger for mobile -->
+            <div class="flex justify-between items-center mb-6">
+                <h2 class="text-xl font-bold text-green-500">ONDC Voice Shopping Demo</h2>
+                <button id="closeModal" class="text-gray-500 hover:text-white text-3xl px-2">&times;</button>
+            </div>
+
+            <!-- ONDC explanation - adjusted padding -->
+            <div class="bg-black p-3 sm:p-4 rounded-lg mb-4 sm:mb-6">
+                <p class="text-gray-400 text-sm mb-2">
+                    This demo searches across India's Open Network for Digital Commerce (ONDC) - 
+                    a government-backed decentralized network connecting local sellers and buyers.
+                </p>
+                <p class="text-gray-400 text-sm">
+                    Speak naturally in any Indian language to search for products from local sellers in your area.
+                    Our AI agent will understand your request and find matching products on ONDC.
+                </p>
+            </div>
+
+            <!-- Input Section - adjusted for mobile -->
+            <div class="space-y-4">
+                <!-- Pincode Input -->
+                <div class="bg-black p-3 sm:p-4 rounded-lg">
+                    <label class="block text-gray-400 mb-2 text-sm sm:text-base">Delivery Pincode</label>
+                    <input type="text" 
+                           id="pincode" 
+                           class="bg-gray-900 text-white px-3 py-2 rounded w-32 focus:outline-none focus:ring-1 focus:ring-green-500 text-sm sm:text-base"
+                           placeholder="Enter pincode" 
+                           pattern="[0-9]{6}" 
+                           maxlength="6"
+                           value="110059">
+                </div>
+
+                <!-- Recording Controls - adjusted layout -->
+                <div class="bg-black p-3 sm:p-4 rounded-lg">
+                    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                        <div class="flex items-center space-x-4">
+                            <button id="recordButton" class="bg-red-500 hover:bg-red-600 text-white px-4 py-2 rounded-lg flex items-center space-x-2 text-sm sm:text-base">
+                                <span class="recording-dot hidden w-2 h-2 bg-white rounded-full animate-pulse"></span>
+                                <span class="button-text">Start Recording</span>
+                            </button>
+                            <audio id="audioPlayback" controls class="hidden max-w-[150px] sm:max-w-none"></audio>
+                        </div>
+                        <button id="sendButton" disabled 
+                                class="bg-green-500 hover:bg-green-600 text-black px-4 py-2 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed text-sm sm:text-base w-full sm:w-auto">
+                            Process Audio
+                        </button>
+                    </div>
+                    <div class="text-sm text-gray-400 mt-2">
+                        Record your shopping list in any Indian language
+                    </div>
+                </div>
+
+                <!-- Results Section -->
+                <div class="bg-black p-3 sm:p-4 rounded-lg">
+                    <h3 class="text-green-500 font-bold mb-2 text-sm sm:text-base">Results</h3>
+                    <div id="result" class="text-gray-300 text-sm space-y-2">
+                        <div class="text-gray-500 italic">Results will appear here...</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Example Section - adjusted spacing -->
+            <div class="mt-4 sm:mt-6 text-sm text-gray-500">
+                <p class="mb-2">Example voice commands (speak in any Indian language):</p>
+                <ul class="space-y-1 ml-4">
+                    <li>• "मुझे 500 रुपये के अंदर एक लोल टी-शर्ट चाहिए"</li>
+                    <li>• "எனக்கு ஒரு பருத்தி சட்டை வேண்டும்"</li>
+                    <li>• "I need a black formal shirt under 1000 rupees"</li>
+                </ul>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        $(document).ready(function() {
+            // Modal handling
+            function openModal() {
+                $('#searchModal').removeClass('hidden').addClass('flex');
+                $('#searchInput').focus();
+            }
+
+            function closeModal() {
+                $('#searchModal').removeClass('flex').addClass('hidden');
+            }
+
+            $('#tryNow').click(openModal);
+            $('#closeModal').click(closeModal);
+
+            // Close modal on backdrop click
+            $('.modal-backdrop').click(function(e) {
+                if (e.target === this) {
+                    closeModal();
+                }
+            });
+
+            // Handle search input
+            $('#searchInput').keypress(function(e) {
+                if (e.which === 13) {  // Enter key
+                    const query = $(this).val();
+                    // Here you would typically handle the search
+                    console.log('Searching for:', query);
+                }
+            });
+
+            // Terminal animation
+            let terminalContent = $('.terminal-content');
+            terminalContent.children().hide();
+
+            function showTerminalContent(index) {
+                if (index < terminalContent.children().length) {
+                    terminalContent.children().eq(index).fadeIn(300, function() {
+                        showTerminalContent(index + 1);
+                    });
+                }
+            }
+
+            // Start the animation when the page loads
+            showTerminalContent(0);
+
+            // Smooth scroll for navigation
+            $('a[href^="#"]').on('click', function(e) {
+                e.preventDefault();
+                $('html, body').animate({
+                    scrollTop: $($(this).attr('href')).offset().top - 80
+                }, 500);
+            });
+
+            // Add this inside your $(document).ready function
+            let mediaRecorder;
+            let audioChunks = [];
+            const recordButton = $('#recordButton');
+            const sendButton = $('#sendButton');
+            const audioPlayback = $('#audioPlayback');
+            const result = $('#result');
+
+            recordButton.click(async function() {
+                const buttonText = recordButton.find('.button-text');
+                const recordingDot = recordButton.find('.recording-dot');
+                
+                if (buttonText.text() === 'Start Recording') {
+                    try {
+                        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                        mediaRecorder = new MediaRecorder(stream);
+                        audioChunks = [];
+                        
+                        mediaRecorder.ondataavailable = (event) => {
+                            audioChunks.push(event.data);
+                        };
+
+                        mediaRecorder.onstop = () => {
+                            const audioBlob = new Blob(audioChunks, { type: 'audio/wav' });
+                            audioPlayback.attr('src', URL.createObjectURL(audioBlob));
+                            audioPlayback.removeClass('hidden');
+                            sendButton.prop('disabled', false);
+                        };
+
+                        mediaRecorder.start();
+                        buttonText.text('Stop Recording');
+                        recordingDot.removeClass('hidden');
+                        sendButton.prop('disabled', true);
+                        audioPlayback.addClass('hidden');
+                        result.html('<div class="text-gray-500 italic">Recording in progress...</div>');
+                    } catch (err) {
+                        console.error('Error accessing microphone:', err);
+                        result.html('<div class="text-red-500">Error accessing microphone. Please ensure you have granted microphone permissions.</div>');
+                    }
+                } else {
+                    mediaRecorder.stop();
+                    mediaRecorder.stream.getTracks().forEach(track => track.stop());
+                    buttonText.text('Start Recording');
+                    recordingDot.addClass('hidden');
+                }
+            });
+
+            sendButton.click(async function() {
+                const pincode = $('#pincode').val();
+                if (!pincode || !/^\d{6}$/.test(pincode)) {
+                    result.html('<div class="text-red-500">Please enter a valid 6-digit pincode</div>');
+                    return;
+                }
+
+                const audioBlob = new Blob(audioChunks, { type: 'audio/wav' });
+                const formData = new FormData();
+                formData.append('audio', audioBlob, 'recording.wav');
+                formData.append('pincode', pincode);
+
+                try {
+                    result.html('<div class="text-gray-500">Processing your request...</div>');
+                    sendButton.prop('disabled', true);
+
+                    const response = await fetch('/api/audio/cart/enrich', {
+                        method: 'POST',
+                        body: formData
+                    });
+
+                    if (!response.ok) {
+                        throw new Error(`HTTP error! status: ${response.status}`);
+                    }
+
+                    const data = await response.json();
+                    if (data.taskId) {
+                        pollTaskStatus(data.taskId);
+                    }
+                } catch (error) {
+                    result.html(`<div class="text-red-500">Error: ${error.message}</div>`);
+                    sendButton.prop('disabled', false);
+                }
+            });
+
+            async function pollTaskStatus(taskId) {
+                try {
+                    const response = await fetch(`/api/cart/enrich/${taskId}`);
+                    const data = await response.json();
+
+                    switch (data.state) {
+                        case 'completed':
+                            result.html(formatResults(data.result));
+                            sendButton.prop('disabled', false);
+                            break;
+                        case 'failed':
+                            result.html(`<div class="text-red-500">Processing failed: ${data.error || 'Unknown error'}</div>`);
+                            sendButton.prop('disabled', false);
+                            break;
+                        default:
+                            result.html(`<div class="text-gray-500">Processing... ${data.progress || 0}%</div>`);
+                            setTimeout(() => pollTaskStatus(taskId), 2000);
+                    }
+                } catch (error) {
+                    result.html(`<div class="text-red-500">Error checking status: ${error.message}</div>`);
+                    sendButton.prop('disabled', false);
+                }
+            }
+
+            function formatResults(data) {
+                let html = '';
+                if (data.items && data.items.length > 0) {
+                    data.items.forEach(item => {
+                        html += `
+                            <div class="border border-gray-800 rounded p-3 mb-3">
+                                <div class="font-bold">${item.name}</div>
+                                <div class="text-gray-400 text-sm">Quantity: ${item.quantity}${item.unit ? ' ' + item.unit : ''}</div>
+                                ${item.metadata.matching ? `
+                                    <div class="text-green-500 text-sm mt-2">Match found:</div>
+                                    <div class="text-sm">${item.metadata.matching.product.metadata.productName}</div>
+                                    <div class="text-sm">₹${item.metadata.matching.product.metadata.price}</div>
+                                ` : '<div class="text-yellow-500 text-sm mt-2">No exact match found</div>'}
+                            </div>
+                        `;
+                    });
+                } else {
+                    html = '<div class="text-gray-500">No items found in the recording</div>';
+                }
+                return html;
+            }
+
+        });
+    </script>
+</body>
+</html>

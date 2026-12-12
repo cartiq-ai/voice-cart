@@ -1,0 +1,90 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String      @id @default(uuid())
+  email     String      @unique
+  name      String
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+  apiKeys   ApiKey[]
+  stores    Store[]
+  storeItems StoreItem[]
+  processingRecords ProcessingRecord[]
+}
+
+model ApiKey {
+  id        String   @id @default(uuid())
+  key       String   @unique
+  name      String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+}
+
+model ProcessingRecord {
+  id                String   @id @default(uuid())
+  originalAudio     String   
+  rawTranscription  String   
+  structuredOutput  String
+  processingTime    Int      
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  userId            String
+  user              User     @relation(fields: [userId], references: [id])
+}
+
+model Warehouse {
+  id          String      @id @default(uuid())
+  storeId     String      @unique
+  zipCode     String
+  metadata    Json
+  latitude    Float?
+  longitude   Float?
+  open        Boolean
+  geohash     String?     @db.VarChar(12)
+  updatedAt   DateTime    @updatedAt
+  storeItems  StoreItem[]
+  createdAt   DateTime    @default(now())
+  userId      String
+  user        User        @relation(fields: [userId], references: [id])
+
+  @@index([geohash])
+  @@index([userId])
+}
+
+model WarehouseItems {
+  id          String   @id @default(uuid())
+  itemId      String   @unique
+  vData       String
+  vEmbedding  Float[]
+  metadata    Json
+  quantity    Int
+  realPrice   Int
+  warehouseId String
+  warehouse   Warehouse    @relation(fields: [WarehouseId], references: [id])
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  userId      String
+  user        User     @relation(fields: [userId], references: [id])
+
+  @@unique([ItemId, WarehouseId])
+  @@index([WarehouseId])
+  @@index([userId])
+}

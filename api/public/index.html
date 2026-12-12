@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>voice-cart demo</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-50 min-h-screen flex flex-col">
+    <!-- Header -->
+    <header class="bg-white shadow-sm">
+        <nav class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
+            <div class="flex justify-between items-center">
+                <div class="flex items-center">
+                    <h1 class="text-2xl font-bold text-indigo-600">voice-cart</h1>
+                </div>
+                <div class="flex items-center space-x-4">
+                    <a href="#" class="text-gray-600 hover:text-gray-900">Documentation</a>
+                    <a href="#" class="text-gray-600 hover:text-gray-900">Support</a>
+                </div>
+            </div>
+        </nav>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-grow">
+        <div class="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+            <div class="text-center mb-8">
+                <h2 class="text-3xl font-bold text-gray-900 mb-2">Voice Shopping Demo</h2>
+                <p class="text-gray-600">Record your shopping list and we'll find matching products from nearby stores</p>
+            </div>
+
+            <div class="space-y-6">
+                <div class="flex items-center space-x-4">
+                    <label for="pincode" class="text-gray-700 font-medium">Pincode:</label>
+                    <input type="text" id="pincode" placeholder="Enter pincode" pattern="[0-9]{6}" maxlength="6"
+                        class="border border-gray-300 rounded-md px-4 py-2 focus:ring-indigo-500 focus:border-indigo-500">
+                </div>
+
+                <div class="flex items-center space-x-4">
+                    <label for="token" class="text-gray-700 font-medium">JWT Token:</label>
+                    <input type="text" id="token" placeholder="Enter JWT token"
+                        class="border border-gray-300 rounded-md px-4 py-2 w-full font-mono text-sm focus:ring-indigo-500 focus:border-indigo-500">
+                </div>
+
+                <div class="flex items-center space-x-4">
+                    <button id="recordButton" class="bg-indigo-600 text-white px-4 py-2 rounded-md hover:bg-indigo-700">Record</button>
+                    <button id="stopButton" disabled class="bg-gray-600 text-white px-4 py-2 rounded-md hover:bg-gray-700">Stop</button>
+                    <button id="sendButton" disabled class="bg-green-600 text-white px-4 py-2 rounded-md hover:bg-green-700">Process List</button>
+                    <div id="recordingIndicator" class="w-4 h-4 rounded-full bg-indigo-600 hidden animate-pulse"></div>
+                </div>
+
+                <audio id="audioPlayback" controls class="w-full hidden"></audio>
+
+                <div class="bg-white shadow rounded-lg p-6">
+                    <h3 class="text-lg font-medium text-gray-900 mb-4">Results:</h3>
+                    <pre id="result" class="whitespace-pre-wrap text-gray-600 bg-gray-50 p-4 rounded-md">Record your shopping list to see the results</pre>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Footer -->
+    <footer class="bg-white border-t border-gray-200">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+            <div class="flex justify-between items-center">
+                <p class="text-gray-500">voice-cart, MIT licensed.</p>
+                <div class="flex space-x-6">
+                    <a href="#" class="text-gray-400 hover:text-gray-500">Privacy Policy</a>
+                    <a href="#" class="text-gray-400 hover:text-gray-500">Terms of Service</a>
+                </div>
+            </div>
+        </div>
+    </footer>
+
+    <script>
+        let mediaRecorder;
+        let audioChunks = [];
+        
+        const recordButton = document.getElementById('recordButton');
+        const stopButton = document.getElementById('stopButton');
+        const sendButton = document.getElementById('sendButton');
+        const audioPlayback = document.getElementById('audioPlayback');
+        const result = document.getElementById('result');
+        const recordingIndicator = document.getElementById('recordingIndicator');
+        const pincodeInput = document.getElementById('pincode');
+
+        recordButton.addEventListener('click', async () => {
+            audioChunks = [];
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                mediaRecorder = new MediaRecorder(stream);
+                
+                mediaRecorder.ondataavailable = (event) => {
+                    audioChunks.push(event.data);
+                };
+
+                mediaRecorder.onstop = () => {
+                    const audioBlob = new Blob(audioChunks, { type: 'audio/wav' });
+                    audioPlayback.src = URL.createObjectURL(audioBlob);
+                    audioPlayback.style.display = 'block';
+                    sendButton.disabled = false;
+                };
+
+                mediaRecorder.start();
+                recordButton.disabled = true;
+                stopButton.disabled = false;
+                recordingIndicator.style.display = 'block';
+            } catch (err) {
+                console.error('Error accessing microphone:', err);
+                alert('Error accessing microphone. Please ensure you have granted microphone permissions.');
+            }
+        });
+
+        stopButton.addEventListener('click', () => {
+            mediaRecorder.stop();
+            recordButton.disabled = false;
+            stopButton.disabled = true;
+            recordingIndicator.style.display = 'none';
+            mediaRecorder.stream.getTracks().forEach(track => track.stop());
+        });
+
+        sendButton.addEventListener('click', async () => {
+            const token = document.getElementById('token').value;
+            if (!token) {
+                alert('Please enter a JWT token');
+                return;
+            }
+
+            if (!pincodeInput.value) {
+                alert('Please enter a pincode');
+                return;
+            }
+
+            const audioBlob = new Blob(audioChunks, { type: 'audio/wav' });
+            const formData = new FormData();
+            formData.append('audio', audioBlob, 'recording.wav');
+            formData.append('pincode', pincodeInput.value);
+
+            try {
+                result.textContent = 'Processing your shopping list...';
+                sendButton.disabled = true;
+                
+                const response = await fetch('/api/agent/audio/cart/enrich', {
+                    method: 'POST',
+                    headers: {
+                        'Authorization': `Bearer ${token}`
+                    },
+                    body: formData
+                });
+
+                if (response.status === 401) {
+                    throw new Error('Invalid or expired token');
+                }
+
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+
+                const taskData = await response.json();
+                if (taskData.taskId) {
+                    pollTaskStatus(taskData.taskId, token);
+                } else {
+                    throw new Error('No task ID received');
+                }
+            } catch (error) {
+                result.textContent = `Error: ${error.message}`;
+                sendButton.disabled = false;
+            }
+        });
+
+        async function pollTaskStatus(taskId, token) {
+            try {
+                const response = await fetch(`/api/task/${taskId}`, {
+                    headers: {
+                        'Authorization': `Bearer ${token}`
+                    }
+                });
+                
+                if (response.status === 401) {
+                    throw new Error('Invalid or expired token');
+                }
+
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+
+                const statusData = await response.json();
+                
+                switch (statusData.state) {
+                    case 'completed':
+                        if (statusData.result) {
+                            const formattedResult = formatEnrichedCart(statusData.result);
+                            result.innerHTML = formattedResult;
+                            if (statusData.result.processingTime) {
+                                const seconds = (statusData.result.processingTime / 1000).toFixed(2);
+                                result.innerHTML = `<p>Processing Time: ${seconds}s</p>` + result.innerHTML;
+                            }
+                        }
+                        sendButton.disabled = false;
+                        break;
+                        
+                    case 'failed':
+                        result.textContent = `Processing failed: ${statusData.failedReason || 'Unknown error'}`;
+                        sendButton.disabled = false;
+                        break;
+                        
+                    case 'active':
+                    case 'waiting':
+                        result.textContent = `Processing... (${statusData.progress || 0}%)`;
+                        setTimeout(() => pollTaskStatus(taskId, token), 2000);
+                        break;
+                        
+                    default:
+                        result.textContent = `Unknown status: ${statusData.state}`;
+                        sendButton.disabled = false;
+                }
+            } catch (error) {
+                result.textContent = `Error checking status: ${error.message}`;
+                sendButton.disabled = false;
+            }
+        }
+
+        function formatEnrichedCart(data) {
+            if (data.error) {
+                return `Error: ${data.error}`;
+            }
+
+            let html = `<h4>Store: ${data.storeData.storeName}</h4>`;
+            html += `<p>Store Address: ${data.storeData.storeAddress.address1} ${data.storeData.storeAddress.address2}</p>`;
+            html += `<p>Match Rate: ${data.completeness.toFixed(1)}%</p>`;
+            
+            data.items.forEach(item => {
+                html += `<div class="product-match">`;
+                html += `<strong>${item.name}</strong> (${item.quantity}${item.unit ? ' ' + item.unit : ''})`;
+                
+                if (item.metadata.matching) {
+                    const match = item.metadata.matching;
+                    html += `<br>Best Match: ${match.product.metadata.productName}`;
+                    html += `<br>Price: ₹${match.product.metadata.price}`;
+                    if (match.confidence) html += `<br>Confidence: ${match.confidence}`;
+                    if (match.matchReason) html += `<br>Reason: ${match.matchReason}`;
+                } else {
+                    html += `<br>No direct match found`;
+                }
+                
+                if (item.metadata.recommendations && item.metadata.recommendations.length > 0) {
+                    html += `<div class="recommendations">`;
+                    html += `<strong>Recommendations:</strong>`;
+                    item.metadata.recommendations.forEach(rec => {
+                        html += `<div class="recommendation-item">`;
+                        html += `${rec.product.metadata.productName} - ₹${rec.product.metadata.price}`;
+                        html += `<br><small>${rec.reason}</small>`;
+                        html += `</div>`;
+                    });
+                    html += `</div>`;
+                }
+                
+                html += `</div>`;
+            });
+            
+            return html;
+        }
+    </script>
+</body>
+</html> 
